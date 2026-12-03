@@ -1,0 +1,760 @@
+{
+  "entities": {
+    "TenantOrganization": {
+      "title": "TenantOrganization",
+      "description": "Multi-tenant organization partition under Rollero OS / Davi AI Compliance.",
+      "type": "object",
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "packagingTier": {
+          "type": "string",
+          "enum": ["STANDALONE_ADDON", "FULL_ECOSYSTEM"]
+        },
+        "activeUnits": {
+          "type": "integer"
+        },
+        "amiScheduleYear": {
+          "type": "integer"
+        },
+        "lihtcElection": {
+          "type": "string",
+          "enum": ["20_50", "40_60", "AVERAGE_INCOME"]
+        },
+        "emergencyLockout": {
+          "type": "boolean"
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "tenantId",
+        "name",
+        "packagingTier",
+        "activeUnits",
+        "amiScheduleYear",
+        "lihtcElection",
+        "emergencyLockout",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TenantMember": {
+      "title": "TenantMember",
+      "description": "Authoritative tenant RBAC member assignment and accessible property scope.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tenantId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "role": {
+          "type": "string",
+          "enum": [
+            "SUPER_ADMIN",
+            "TENANT_ADMIN",
+            "COMPLIANCE_OFFICER",
+            "PROPERTY_MANAGER",
+            "AUDIT_OBSERVER"
+          ]
+        },
+        "accessibleProperties": {
+          "type": "array",
+          "description": "Bounded list of property IDs this member can access (max 50)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "SUSPENDED"]
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "tenantId",
+        "email",
+        "displayName",
+        "role",
+        "accessibleProperties",
+        "status",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ComplianceProperty": {
+      "title": "ComplianceProperty",
+      "description": "Property partition within the Davi Compliance module.",
+      "type": "object",
+      "properties": {
+        "propertyId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tenantId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "city": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "state": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "totalUnits": {
+          "type": "integer"
+        },
+        "setAsideElection": {
+          "type": "string",
+          "enum": ["20_50", "40_60", "AVERAGE_INCOME"]
+        },
+        "amiLimitYear": {
+          "type": "integer"
+        },
+        "morReadinessScore": {
+          "type": "number"
+        },
+        "binderSyncStatus": {
+          "type": "string",
+          "enum": ["SYNCED", "NEEDS_PRINT", "AUDIT_REVIEW"]
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "propertyId",
+        "tenantId",
+        "name",
+        "city",
+        "state",
+        "totalUnits",
+        "setAsideElection",
+        "amiLimitYear",
+        "morReadinessScore",
+        "binderSyncStatus",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TenantComplianceFile": {
+      "title": "TenantComplianceFile",
+      "description": "Household HUD Form 50059 certification, LIHTC tracking, and 8-Tab binder status.",
+      "type": "object",
+      "properties": {
+        "fileId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "propertyId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "unitNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "headOfHousehold": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "householdSize": {
+          "type": "integer"
+        },
+        "certificationType": {
+          "type": "string",
+          "enum": ["INITIAL", "ANNUAL", "INTERIM", "TERMINATION"]
+        },
+        "recertMilestoneDays": {
+          "type": "integer"
+        },
+        "dueDate": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 32
+        },
+        "grossAnnualIncome": {
+          "type": "number"
+        },
+        "amiLimitPercent": {
+          "type": "integer"
+        },
+        "incomePercentOfAmi": {
+          "type": "number"
+        },
+        "studentStatus": {
+          "type": "string",
+          "enum": ["NON_STUDENT", "MIXED", "ALL_FULL_TIME_EXEMPT_PENDING", "EXEMPT_VERIFIED"]
+        },
+        "overIncome140Flag": {
+          "type": "boolean"
+        },
+        "hapContractAmount": {
+          "type": "number"
+        },
+        "tenantRent": {
+          "type": "number"
+        },
+        "utilityAllowance": {
+          "type": "number"
+        },
+        "completedTabs": {
+          "type": "array",
+          "description": "List of completed binder tab codes from TAB_I through TAB_VIII."
+        },
+        "sha256Hash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["COMPLIANT", "PENDING_DOCS", "RECERT_120_DAY", "RECERT_90_DAY", "RECERT_60_DAY", "HITL_ESCALATED"]
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "fileId",
+        "propertyId",
+        "unitNumber",
+        "headOfHousehold",
+        "householdSize",
+        "certificationType",
+        "recertMilestoneDays",
+        "dueDate",
+        "grossAnnualIncome",
+        "amiLimitPercent",
+        "incomePercentOfAmi",
+        "studentStatus",
+        "overIncome140Flag",
+        "hapContractAmount",
+        "tenantRent",
+        "utilityAllowance",
+        "completedTabs",
+        "sha256Hash",
+        "status",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TracsSubmission": {
+      "title": "TracsSubmission",
+      "description": "HUD TRACS .MAT (MAT10/MAT30) submission batch with HAP reconciliation and HITL lock.",
+      "type": "object",
+      "properties": {
+        "submissionId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "propertyId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "matType": {
+          "type": "string",
+          "enum": ["MAT10", "MAT30"]
+        },
+        "batchNumber": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 48
+        },
+        "hapVoucherAmount": {
+          "type": "number"
+        },
+        "ledgerReconciledAmount": {
+          "type": "number"
+        },
+        "varianceAmount": {
+          "type": "number"
+        },
+        "recordCount": {
+          "type": "integer"
+        },
+        "matPayloadPreview": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 8000
+        },
+        "validationStatus": {
+          "type": "string",
+          "enum": ["PASSED", "FAULT_DETECTED"]
+        },
+        "requiresHitl": {
+          "type": "boolean"
+        },
+        "signedOffBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "sha256Hash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["DRAFT", "BLOCKED_HITL", "TRANSMITTED"]
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "submissionId",
+        "propertyId",
+        "matType",
+        "batchNumber",
+        "hapVoucherAmount",
+        "ledgerReconciledAmount",
+        "varianceAmount",
+        "recordCount",
+        "matPayloadPreview",
+        "validationStatus",
+        "requiresHitl",
+        "sha256Hash",
+        "status",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StatutoryNotice": {
+      "title": "StatutoryNotice",
+      "description": "Colorado 3-day/10-day statutory notices, adverse action drafts, and proof-of-service records.",
+      "type": "object",
+      "properties": {
+        "noticeId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "propertyId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "noticeType": {
+          "type": "string",
+          "enum": [
+            "CO_10_DAY_RESIDENTIAL_DEMAND",
+            "CO_3_DAY_COMMERCIAL_EXEMPT",
+            "ADVERSE_ACTION_NOTICE",
+            "RENT_ADJUSTMENT_NOTICE",
+            "RECERT_NON_COMPLIANCE"
+          ]
+        },
+        "unitNumber": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "residentName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "curePeriodDays": {
+          "type": "integer"
+        },
+        "statutoryBasis": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 240
+        },
+        "draftBody": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10000
+        },
+        "proofOfServiceStatus": {
+          "type": "string",
+          "enum": ["NOT_SERVED", "POSTED_AND_MAILED", "PERSONAL_SERVICE_VERIFIED"]
+        },
+        "requiresHitl": {
+          "type": "boolean"
+        },
+        "signedOffBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "sha256Hash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["DRAFT", "PENDING_HUMAN_SIGN_OFF", "ISSUED_SERVED"]
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "noticeId",
+        "propertyId",
+        "noticeType",
+        "unitNumber",
+        "residentName",
+        "curePeriodDays",
+        "statutoryBasis",
+        "draftBody",
+        "proofOfServiceStatus",
+        "requiresHitl",
+        "sha256Hash",
+        "status",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "HitlEscalation": {
+      "title": "HitlEscalation",
+      "description": "Human-in-the-loop escalation task triggered by deterministic compliance guardrails.",
+      "type": "object",
+      "properties": {
+        "escalationId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "propertyId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "triggerType": {
+          "type": "string",
+          "enum": ["TRACS_FAULT", "ADVERSE_ACTION_LEGAL", "STUDENT_EXEMPTION", "OVER_INCOME_140"]
+        },
+        "targetRole": {
+          "type": "string",
+          "enum": ["TENANT_ADMIN", "COMPLIANCE_OFFICER", "PROPERTY_MANAGER"]
+        },
+        "resourceType": {
+          "type": "string",
+          "enum": ["TENANT_FILE", "TRACS_SUBMISSION", "STATUTORY_NOTICE"]
+        },
+        "resourceId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 500
+        },
+        "aiReasoning": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 2000
+        },
+        "confidenceScore": {
+          "type": "number"
+        },
+        "resolutionNote": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "resolvedBy": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "sha256Hash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING_HUMAN_SIGN_OFF", "APPROVED_SIGNED", "REJECTED_HALTED"]
+        },
+        "ownerUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "escalationId",
+        "propertyId",
+        "triggerType",
+        "targetRole",
+        "resourceType",
+        "resourceId",
+        "summary",
+        "aiReasoning",
+        "confidenceScore",
+        "sha256Hash",
+        "status",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLogRecord": {
+      "title": "AuditLogRecord",
+      "description": "Immutable append-only audit log entry stamped with SHA-256 verification hash.",
+      "type": "object",
+      "properties": {
+        "logId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "actorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "actorRole": {
+          "type": "string",
+          "enum": [
+            "SUPER_ADMIN",
+            "TENANT_ADMIN",
+            "COMPLIANCE_OFFICER",
+            "PROPERTY_MANAGER",
+            "AUDIT_OBSERVER",
+            "AI_SUB_AGENT"
+          ]
+        },
+        "tenantId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "propertyId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "resourcePath": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 300
+        },
+        "sha256Hash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]{64}$"
+        },
+        "escalationRequired": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "logId",
+        "timestamp",
+        "actorUid",
+        "actorRole",
+        "tenantId",
+        "propertyId",
+        "action",
+        "resourcePath",
+        "sha256Hash",
+        "escalationRequired",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/TenantOrganization" },
+      "description": "Multi-tenant organization root partition."
+    },
+    "/tenants/{tenantId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/TenantMember" },
+      "description": "Tenant RBAC member roster and property scope assignments."
+    },
+    "/tenants/{tenantId}/davi_ai_modules/compliance/properties/{propertyId}": {
+      "schema": { "$ref": "#/entities/ComplianceProperty" },
+      "description": "Property records under a tenant's Davi Compliance module."
+    },
+    "/tenants/{tenantId}/davi_ai_modules/compliance/properties/{propertyId}/tenant_files/{fileId}": {
+      "schema": { "$ref": "#/entities/TenantComplianceFile" },
+      "description": "HUD 50059 & LIHTC household files and 8-Tab binder tracking."
+    },
+    "/tenants/{tenantId}/davi_ai_modules/compliance/properties/{propertyId}/tracs_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/TracsSubmission" },
+      "description": "TRACS .MAT submission batches and HAP voucher reconciliations."
+    },
+    "/tenants/{tenantId}/davi_ai_modules/compliance/properties/{propertyId}/statutory_notices/{noticeId}": {
+      "schema": { "$ref": "#/entities/StatutoryNotice" },
+      "description": "Colorado 3-day/10-day and statutory legal notice drafts and proof of service."
+    },
+    "/tenants/{tenantId}/davi_ai_modules/compliance/properties/{propertyId}/escalations/{escalationId}": {
+      "schema": { "$ref": "#/entities/HitlEscalation" },
+      "description": "Human-in-the-loop escalation queue requiring operator sign-off."
+    },
+    "/tenants/{tenantId}/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLogRecord" },
+      "description": "Immutable append-only audit log records for the tenant."
+    }
+  }
+}

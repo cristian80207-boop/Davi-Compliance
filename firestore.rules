@@ -1,0 +1,626 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Global Primitives & Helpers (Phase 3)
+    // -------------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedBootstrapAdmin() {
+      return isSignedIn() && request.auth.token.email == 'crisis80215@gmail.com';
+    }
+
+    function isSuperAdmin() {
+      return isVerifiedBootstrapAdmin() ||
+        (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isValidSha256(hash) {
+      return hash is string && hash.size() == 64 && hash.matches('^[a-f0-9]{64}$');
+    }
+
+    function memberDoc(tenantId, uid) {
+      return get(/databases/$(database)/documents/tenants/$(tenantId)/members/$(uid));
+    }
+
+    function hasActiveMember(tenantId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/tenants/$(tenantId)/members/$(request.auth.uid)) &&
+        memberDoc(tenantId, request.auth.uid).data.status == 'ACTIVE';
+    }
+
+    function memberRole(tenantId) {
+      return memberDoc(tenantId, request.auth.uid).data.role;
+    }
+
+    function isTenantAdmin(tenantId) {
+      return isSuperAdmin() ||
+        (hasActiveMember(tenantId) && memberRole(tenantId) in ['SUPER_ADMIN', 'TENANT_ADMIN']);
+    }
+
+    function isComplianceOfficerOrAbove(tenantId) {
+      return isTenantAdmin(tenantId) ||
+        (hasActiveMember(tenantId) && memberRole(tenantId) == 'COMPLIANCE_OFFICER');
+    }
+
+    function isPropertyManagerOrAbove(tenantId) {
+      return isComplianceOfficerOrAbove(tenantId) ||
+        (hasActiveMember(tenantId) && memberRole(tenantId) == 'PROPERTY_MANAGER');
+    }
+
+    function canReadProperty(tenantId, propertyId) {
+      return isTenantAdmin(tenantId) ||
+        (hasActiveMember(tenantId) && (
+          memberRole(tenantId) == 'COMPLIANCE_OFFICER' ||
+          propertyId in memberDoc(tenantId, request.auth.uid).data.accessibleProperties
+        ));
+    }
+
+    function tenantNotLockedOut(tenantId) {
+      return isSuperAdmin() ||
+        (exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+         get(/databases/$(database)/documents/tenants/$(tenantId)).data.emergencyLockout == false);
+    }
+
+    // -------------------------------------------------------------------------
+    // Entity Validation Blueprints (Pillar 2: Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidTenantOrg(data, tenantId) {
+      return data.keys().hasAll([
+        'tenantId', 'name', 'packagingTier', 'activeUnits',
+        'amiScheduleYear', 'lihtcElection', 'emergencyLockout',
+        'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'tenantId', 'name', 'packagingTier', 'activeUnits',
+        'amiScheduleYear', 'lihtcElection', 'emergencyLockout',
+        'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.tenantId == tenantId &&
+      isValidId(data.tenantId) &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+      data.packagingTier in ['STANDALONE_ADDON', 'FULL_ECOSYSTEM'] &&
+      data.activeUnits is int && data.activeUnits >= 1 && data.activeUnits <= 100000 &&
+      data.amiScheduleYear is int && data.amiScheduleYear >= 2020 && data.amiScheduleYear <= 2035 &&
+      data.lihtcElection in ['20_50', '40_60', 'AVERAGE_INCOME'] &&
+      data.emergencyLockout is bool &&
+      isValidId(data.ownerUid) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, tenantId, memberId) {
+      return data.keys().hasAll([
+        'uid', 'tenantId', 'email', 'displayName', 'role',
+        'accessibleProperties', 'status', 'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'uid', 'tenantId', 'email', 'displayName', 'role',
+        'accessibleProperties', 'status', 'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.uid == memberId &&
+      isValidId(data.uid) &&
+      data.tenantId == tenantId &&
+      data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+      data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+      data.role in ['SUPER_ADMIN', 'TENANT_ADMIN', 'COMPLIANCE_OFFICER', 'PROPERTY_MANAGER', 'AUDIT_OBSERVER'] &&
+      data.accessibleProperties is list && data.accessibleProperties.size() <= 50 &&
+      (data.accessibleProperties.size() == 0 || data.accessibleProperties[0] is string) &&
+      data.status in ['ACTIVE', 'SUSPENDED'] &&
+      isValidId(data.ownerUid) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidProperty(data, tenantId, propertyId) {
+      return data.keys().hasAll([
+        'propertyId', 'tenantId', 'name', 'city', 'state', 'totalUnits',
+        'setAsideElection', 'amiLimitYear', 'morReadinessScore',
+        'binderSyncStatus', 'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'propertyId', 'tenantId', 'name', 'city', 'state', 'totalUnits',
+        'setAsideElection', 'amiLimitYear', 'morReadinessScore',
+        'binderSyncStatus', 'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.propertyId == propertyId &&
+      isValidId(data.propertyId) &&
+      data.tenantId == tenantId &&
+      data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+      data.city is string && data.city.size() >= 2 && data.city.size() <= 80 &&
+      data.state is string && data.state.size() >= 2 && data.state.size() <= 40 &&
+      data.totalUnits is int && data.totalUnits >= 1 && data.totalUnits <= 5000 &&
+      data.setAsideElection in ['20_50', '40_60', 'AVERAGE_INCOME'] &&
+      data.amiLimitYear is int && data.amiLimitYear >= 2020 && data.amiLimitYear <= 2035 &&
+      data.morReadinessScore is number && data.morReadinessScore >= 0 && data.morReadinessScore <= 100 &&
+      data.binderSyncStatus in ['SYNCED', 'NEEDS_PRINT', 'AUDIT_REVIEW'] &&
+      isValidId(data.ownerUid) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidTenantFile(data, propertyId, fileId) {
+      return data.keys().hasAll([
+        'fileId', 'propertyId', 'unitNumber', 'headOfHousehold', 'householdSize',
+        'certificationType', 'recertMilestoneDays', 'dueDate', 'grossAnnualIncome',
+        'amiLimitPercent', 'incomePercentOfAmi', 'studentStatus', 'overIncome140Flag',
+        'hapContractAmount', 'tenantRent', 'utilityAllowance', 'completedTabs',
+        'sha256Hash', 'status', 'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'fileId', 'propertyId', 'unitNumber', 'headOfHousehold', 'householdSize',
+        'certificationType', 'recertMilestoneDays', 'dueDate', 'grossAnnualIncome',
+        'amiLimitPercent', 'incomePercentOfAmi', 'studentStatus', 'overIncome140Flag',
+        'hapContractAmount', 'tenantRent', 'utilityAllowance', 'completedTabs',
+        'sha256Hash', 'status', 'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.fileId == fileId &&
+      isValidId(data.fileId) &&
+      data.propertyId == propertyId &&
+      data.unitNumber is string && data.unitNumber.size() >= 1 && data.unitNumber.size() <= 24 &&
+      data.headOfHousehold is string && data.headOfHousehold.size() >= 2 && data.headOfHousehold.size() <= 100 &&
+      data.householdSize is int && data.householdSize >= 1 && data.householdSize <= 20 &&
+      data.certificationType in ['INITIAL', 'ANNUAL', 'INTERIM', 'TERMINATION'] &&
+      data.recertMilestoneDays is int && data.recertMilestoneDays >= 0 && data.recertMilestoneDays <= 365 &&
+      data.dueDate is string && data.dueDate.size() >= 8 && data.dueDate.size() <= 32 &&
+      data.grossAnnualIncome is number && data.grossAnnualIncome >= 0 && data.grossAnnualIncome <= 1000000 &&
+      data.amiLimitPercent is int && data.amiLimitPercent in [30, 50, 60, 80] &&
+      data.incomePercentOfAmi is number && data.incomePercentOfAmi >= 0 && data.incomePercentOfAmi <= 500 &&
+      data.studentStatus in ['NON_STUDENT', 'MIXED', 'ALL_FULL_TIME_EXEMPT_PENDING', 'EXEMPT_VERIFIED'] &&
+      data.overIncome140Flag is bool &&
+      data.hapContractAmount is number && data.hapContractAmount >= 0 && data.hapContractAmount <= 20000 &&
+      data.tenantRent is number && data.tenantRent >= 0 && data.tenantRent <= 20000 &&
+      data.utilityAllowance is number && data.utilityAllowance >= 0 && data.utilityAllowance <= 5000 &&
+      data.completedTabs is list && data.completedTabs.size() <= 8 &&
+      data.completedTabs.hasOnly(['TAB_I', 'TAB_II', 'TAB_III', 'TAB_IV', 'TAB_V', 'TAB_VI', 'TAB_VII', 'TAB_VIII']) &&
+      isValidSha256(data.sha256Hash) &&
+      data.status in ['COMPLIANT', 'PENDING_DOCS', 'RECERT_120_DAY', 'RECERT_90_DAY', 'RECERT_60_DAY', 'HITL_ESCALATED'] &&
+      isValidId(data.ownerUid) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidTracsSubmission(data, propertyId, submissionId) {
+      return data.keys().hasAll([
+        'submissionId', 'propertyId', 'matType', 'batchNumber',
+        'hapVoucherAmount', 'ledgerReconciledAmount', 'varianceAmount',
+        'recordCount', 'matPayloadPreview', 'validationStatus', 'requiresHitl',
+        'sha256Hash', 'status', 'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'submissionId', 'propertyId', 'matType', 'batchNumber',
+        'hapVoucherAmount', 'ledgerReconciledAmount', 'varianceAmount',
+        'recordCount', 'matPayloadPreview', 'validationStatus', 'requiresHitl',
+        'signedOffBy', 'sha256Hash', 'status', 'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.submissionId == submissionId &&
+      isValidId(data.submissionId) &&
+      data.propertyId == propertyId &&
+      data.matType in ['MAT10', 'MAT30'] &&
+      data.batchNumber is string && data.batchNumber.size() >= 3 && data.batchNumber.size() <= 48 &&
+      data.hapVoucherAmount is number && data.hapVoucherAmount >= 0 &&
+      data.ledgerReconciledAmount is number && data.ledgerReconciledAmount >= 0 &&
+      data.varianceAmount is number &&
+      data.recordCount is int && data.recordCount >= 1 && data.recordCount <= 5000 &&
+      data.matPayloadPreview is string && data.matPayloadPreview.size() >= 10 && data.matPayloadPreview.size() <= 8000 &&
+      data.validationStatus in ['PASSED', 'FAULT_DETECTED'] &&
+      data.requiresHitl is bool &&
+      (!('signedOffBy' in data) || (data.signedOffBy is string && data.signedOffBy.size() <= 128)) &&
+      isValidSha256(data.sha256Hash) &&
+      data.status in ['DRAFT', 'BLOCKED_HITL', 'TRANSMITTED'] &&
+      isValidId(data.ownerUid) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidStatutoryNotice(data, propertyId, noticeId) {
+      return data.keys().hasAll([
+        'noticeId', 'propertyId', 'noticeType', 'unitNumber', 'residentName',
+        'curePeriodDays', 'statutoryBasis', 'draftBody', 'proofOfServiceStatus',
+        'requiresHitl', 'sha256Hash', 'status', 'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'noticeId', 'propertyId', 'noticeType', 'unitNumber', 'residentName',
+        'curePeriodDays', 'statutoryBasis', 'draftBody', 'proofOfServiceStatus',
+        'requiresHitl', 'signedOffBy', 'sha256Hash', 'status', 'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.noticeId == noticeId &&
+      isValidId(data.noticeId) &&
+      data.propertyId == propertyId &&
+      data.noticeType in [
+        'CO_10_DAY_RESIDENTIAL_DEMAND', 'CO_3_DAY_COMMERCIAL_EXEMPT',
+        'ADVERSE_ACTION_NOTICE', 'RENT_ADJUSTMENT_NOTICE', 'RECERT_NON_COMPLIANCE'
+      ] &&
+      data.unitNumber is string && data.unitNumber.size() >= 1 && data.unitNumber.size() <= 24 &&
+      data.residentName is string && data.residentName.size() >= 2 && data.residentName.size() <= 100 &&
+      data.curePeriodDays is int && data.curePeriodDays >= 0 && data.curePeriodDays <= 120 &&
+      data.statutoryBasis is string && data.statutoryBasis.size() >= 3 && data.statutoryBasis.size() <= 240 &&
+      data.draftBody is string && data.draftBody.size() >= 10 && data.draftBody.size() <= 10000 &&
+      data.proofOfServiceStatus in ['NOT_SERVED', 'POSTED_AND_MAILED', 'PERSONAL_SERVICE_VERIFIED'] &&
+      data.requiresHitl is bool &&
+      (!('signedOffBy' in data) || (data.signedOffBy is string && data.signedOffBy.size() <= 128)) &&
+      isValidSha256(data.sha256Hash) &&
+      data.status in ['DRAFT', 'PENDING_HUMAN_SIGN_OFF', 'ISSUED_SERVED'] &&
+      isValidId(data.ownerUid) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidEscalation(data, propertyId, escalationId) {
+      return data.keys().hasAll([
+        'escalationId', 'propertyId', 'triggerType', 'targetRole',
+        'resourceType', 'resourceId', 'summary', 'aiReasoning',
+        'confidenceScore', 'sha256Hash', 'status', 'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'escalationId', 'propertyId', 'triggerType', 'targetRole',
+        'resourceType', 'resourceId', 'summary', 'aiReasoning',
+        'confidenceScore', 'resolutionNote', 'resolvedBy',
+        'sha256Hash', 'status', 'ownerUid', 'createdAt', 'updatedAt'
+      ]) &&
+      data.escalationId == escalationId &&
+      isValidId(data.escalationId) &&
+      data.propertyId == propertyId &&
+      data.triggerType in ['TRACS_FAULT', 'ADVERSE_ACTION_LEGAL', 'STUDENT_EXEMPTION', 'OVER_INCOME_140'] &&
+      data.targetRole in ['TENANT_ADMIN', 'COMPLIANCE_OFFICER', 'PROPERTY_MANAGER'] &&
+      data.resourceType in ['TENANT_FILE', 'TRACS_SUBMISSION', 'STATUTORY_NOTICE'] &&
+      data.resourceId is string && data.resourceId.size() >= 3 && data.resourceId.size() <= 128 &&
+      data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 500 &&
+      data.aiReasoning is string && data.aiReasoning.size() >= 5 && data.aiReasoning.size() <= 2000 &&
+      data.confidenceScore is number && data.confidenceScore >= 0 && data.confidenceScore <= 100 &&
+      (!('resolutionNote' in data) || (data.resolutionNote is string && data.resolutionNote.size() <= 1000)) &&
+      (!('resolvedBy' in data) || (data.resolvedBy is string && data.resolvedBy.size() <= 128)) &&
+      isValidSha256(data.sha256Hash) &&
+      data.status in ['PENDING_HUMAN_SIGN_OFF', 'APPROVED_SIGNED', 'REJECTED_HALTED'] &&
+      isValidId(data.ownerUid) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data, tenantId, logId) {
+      return data.keys().hasAll([
+        'logId', 'timestamp', 'actorUid', 'actorRole', 'tenantId',
+        'propertyId', 'action', 'resourcePath', 'sha256Hash',
+        'escalationRequired', 'status', 'createdAt'
+      ]) &&
+      data.keys().hasOnly([
+        'logId', 'timestamp', 'actorUid', 'actorRole', 'tenantId',
+        'propertyId', 'action', 'resourcePath', 'sha256Hash',
+        'escalationRequired', 'status', 'createdAt'
+      ]) &&
+      data.logId == logId &&
+      isValidId(data.logId) &&
+      data.timestamp is string && data.timestamp.size() >= 10 && data.timestamp.size() <= 40 &&
+      data.actorUid == request.auth.uid &&
+      data.actorRole in ['SUPER_ADMIN', 'TENANT_ADMIN', 'COMPLIANCE_OFFICER', 'PROPERTY_MANAGER', 'AUDIT_OBSERVER', 'AI_SUB_AGENT'] &&
+      data.tenantId == tenantId &&
+      isValidId(data.propertyId) &&
+      data.action is string && data.action.size() >= 3 && data.action.size() <= 120 &&
+      data.resourcePath is string && data.resourcePath.size() >= 5 && data.resourcePath.size() <= 300 &&
+      isValidSha256(data.sha256Hash) &&
+      data.escalationRequired is bool &&
+      data.status is string && data.status.size() >= 2 && data.status.size() <= 60 &&
+      data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection Match Rules
+    // -------------------------------------------------------------------------
+
+    match /test/connection {
+      allow get: if request.auth != null;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && isSignedIn() && (request.auth.uid == adminUid || isSuperAdmin());
+      allow list: if isVerifiedBootstrapAdmin();
+      allow create, update, delete: if isValidId(adminUid) && isVerifiedBootstrapAdmin();
+    }
+
+    match /tenants/{tenantId} {
+      allow get: if isValidId(tenantId) && (isSuperAdmin() || hasActiveMember(tenantId) || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isSignedIn() && (isVerifiedBootstrapAdmin() || existing().ownerUid == request.auth.uid);
+
+      allow create: if isValidId(tenantId) &&
+        isSignedIn() &&
+        isValidTenantOrg(incoming(), tenantId) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidId(tenantId) &&
+        isSignedIn() &&
+        isValidTenantOrg(incoming(), tenantId) &&
+        incoming().tenantId == existing().tenantId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'packagingTier', 'activeUnits', 'amiScheduleYear', 'lihtcElection', 'emergencyLockout', 'updatedAt'])) ||
+          (isTenantAdmin(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'packagingTier', 'activeUnits', 'amiScheduleYear', 'lihtcElection', 'updatedAt']))
+        );
+
+      allow delete: if isValidId(tenantId) && isSuperAdmin();
+
+      match /members/{memberId} {
+        allow get: if isValidId(tenantId) && isValidId(memberId) && (isSuperAdmin() || (isSignedIn() && request.auth.uid == memberId) || isTenantAdmin(tenantId));
+        allow list: if isSignedIn() && (isVerifiedBootstrapAdmin() || existing().ownerUid == request.auth.uid || existing().uid == request.auth.uid);
+
+        allow create: if isValidId(tenantId) && isValidId(memberId) &&
+          isSignedIn() &&
+          isValidMember(incoming(), tenantId, memberId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            isSuperAdmin() ||
+            (
+              exists(/databases/$(database)/documents/tenants/$(tenantId)) &&
+              get(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid &&
+              incoming().ownerUid == request.auth.uid
+            ) ||
+            (
+              isTenantAdmin(tenantId) &&
+              incoming().role != 'SUPER_ADMIN' &&
+              incoming().ownerUid == get(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid
+            )
+          );
+
+        allow update: if isValidId(tenantId) && isValidId(memberId) &&
+          isSignedIn() &&
+          isValidMember(incoming(), tenantId, memberId) &&
+          incoming().uid == existing().uid &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'accessibleProperties', 'status', 'updatedAt'])) ||
+            (
+              isTenantAdmin(tenantId) &&
+              incoming().role != 'SUPER_ADMIN' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'accessibleProperties', 'status', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isValidId(tenantId) && isValidId(memberId) && isTenantAdmin(tenantId) && memberId != request.auth.uid;
+      }
+
+      match /audit_logs/{logId} {
+        allow get: if isValidId(tenantId) && isValidId(logId) && (isSuperAdmin() || hasActiveMember(tenantId));
+        allow list: if isSignedIn() && (isVerifiedBootstrapAdmin() || existing().actorUid == request.auth.uid);
+
+        allow create: if isValidId(tenantId) && isValidId(logId) &&
+          isSignedIn() &&
+          isValidAuditLog(incoming(), tenantId, logId) &&
+          incoming().createdAt == request.time &&
+          (isSuperAdmin() || hasActiveMember(tenantId) || get(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid);
+
+        allow update, delete: if false;
+      }
+
+      match /davi_ai_modules/compliance/properties/{propertyId} {
+        allow get: if isValidId(tenantId) && isValidId(propertyId) && (canReadProperty(tenantId, propertyId) || (isSignedIn() && existing().ownerUid == request.auth.uid));
+        allow list: if isSignedIn() && (isVerifiedBootstrapAdmin() || existing().ownerUid == request.auth.uid);
+
+        allow create: if isValidId(tenantId) && isValidId(propertyId) &&
+          isSignedIn() &&
+          isValidProperty(incoming(), tenantId, propertyId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          tenantNotLockedOut(tenantId) &&
+          (
+            isTenantAdmin(tenantId) ||
+            (get(/databases/$(database)/documents/tenants/$(tenantId)).data.ownerUid == request.auth.uid && incoming().ownerUid == request.auth.uid)
+          );
+
+        allow update: if isValidId(tenantId) && isValidId(propertyId) &&
+          isSignedIn() &&
+          isValidProperty(incoming(), tenantId, propertyId) &&
+          incoming().propertyId == existing().propertyId &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          tenantNotLockedOut(tenantId) &&
+          (
+            (isTenantAdmin(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'city', 'state', 'totalUnits', 'setAsideElection', 'amiLimitYear', 'morReadinessScore', 'binderSyncStatus', 'updatedAt'])) ||
+            (
+              isComplianceOfficerOrAbove(tenantId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['morReadinessScore', 'binderSyncStatus', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isValidId(tenantId) && isValidId(propertyId) && isSuperAdmin();
+
+        match /tenant_files/{fileId} {
+          allow get: if isValidId(tenantId) && isValidId(propertyId) && isValidId(fileId) && (canReadProperty(tenantId, propertyId) || (isSignedIn() && existing().ownerUid == request.auth.uid));
+          allow list: if isSignedIn() && (isVerifiedBootstrapAdmin() || existing().ownerUid == request.auth.uid);
+
+          allow create: if isValidId(tenantId) && isValidId(propertyId) && isValidId(fileId) &&
+            isSignedIn() &&
+            isValidTenantFile(incoming(), propertyId, fileId) &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            tenantNotLockedOut(tenantId) &&
+            isComplianceOfficerOrAbove(tenantId) &&
+            exists(/databases/$(database)/documents/tenants/$(tenantId)/davi_ai_modules/compliance/properties/$(propertyId));
+
+          allow update: if isValidId(tenantId) && isValidId(propertyId) && isValidId(fileId) &&
+            isSignedIn() &&
+            isValidTenantFile(incoming(), propertyId, fileId) &&
+            incoming().fileId == existing().fileId &&
+            incoming().propertyId == existing().propertyId &&
+            incoming().ownerUid == existing().ownerUid &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            tenantNotLockedOut(tenantId) &&
+            (
+              (
+                isComplianceOfficerOrAbove(tenantId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'certificationType', 'recertMilestoneDays', 'dueDate',
+                  'grossAnnualIncome', 'amiLimitPercent', 'incomePercentOfAmi',
+                  'studentStatus', 'overIncome140Flag', 'hapContractAmount',
+                  'tenantRent', 'utilityAllowance', 'completedTabs', 'sha256Hash', 'status', 'updatedAt'
+                ])
+              ) ||
+              (
+                isPropertyManagerOrAbove(tenantId) &&
+                hasPropertyScope(tenantId, propertyId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['completedTabs', 'sha256Hash', 'updatedAt'])
+              )
+            );
+
+          allow delete: if isValidId(tenantId) && isValidId(propertyId) && isValidId(fileId) && isTenantAdmin(tenantId);
+        }
+
+        match /tracs_submissions/{submissionId} {
+          allow get: if isValidId(tenantId) && isValidId(propertyId) && isValidId(submissionId) && (canReadProperty(tenantId, propertyId) || (isSignedIn() && existing().ownerUid == request.auth.uid));
+          allow list: if isSignedIn() && (isVerifiedBootstrapAdmin() || existing().ownerUid == request.auth.uid);
+
+          allow create: if isValidId(tenantId) && isValidId(propertyId) && isValidId(submissionId) &&
+            isSignedIn() &&
+            isValidTracsSubmission(incoming(), propertyId, submissionId) &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            tenantNotLockedOut(tenantId) &&
+            isComplianceOfficerOrAbove(tenantId) &&
+            exists(/databases/$(database)/documents/tenants/$(tenantId)/davi_ai_modules/compliance/properties/$(propertyId));
+
+          allow update: if isValidId(tenantId) && isValidId(propertyId) && isValidId(submissionId) &&
+            isSignedIn() &&
+            isValidTracsSubmission(incoming(), propertyId, submissionId) &&
+            incoming().submissionId == existing().submissionId &&
+            incoming().propertyId == existing().propertyId &&
+            incoming().ownerUid == existing().ownerUid &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            tenantNotLockedOut(tenantId) &&
+            (
+              (
+                isTenantAdmin(tenantId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['validationStatus', 'requiresHitl', 'signedOffBy', 'sha256Hash', 'status', 'updatedAt'])
+              ) ||
+              (
+                existing().status != 'TRANSMITTED' &&
+                isComplianceOfficerOrAbove(tenantId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['validationStatus', 'requiresHitl', 'signedOffBy', 'sha256Hash', 'status', 'updatedAt'])
+              )
+            );
+
+          allow delete: if isValidId(tenantId) && isValidId(propertyId) && isValidId(submissionId) && isTenantAdmin(tenantId);
+        }
+
+        match /statutory_notices/{noticeId} {
+          allow get: if isValidId(tenantId) && isValidId(propertyId) && isValidId(noticeId) && (canReadProperty(tenantId, propertyId) || (isSignedIn() && existing().ownerUid == request.auth.uid));
+          allow list: if isSignedIn() && (isVerifiedBootstrapAdmin() || existing().ownerUid == request.auth.uid);
+
+          allow create: if isValidId(tenantId) && isValidId(propertyId) && isValidId(noticeId) &&
+            isSignedIn() &&
+            isValidStatutoryNotice(incoming(), propertyId, noticeId) &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            tenantNotLockedOut(tenantId) &&
+            isPropertyManagerOrAbove(tenantId) &&
+            hasPropertyScope(tenantId, propertyId) &&
+            exists(/databases/$(database)/documents/tenants/$(tenantId)/davi_ai_modules/compliance/properties/$(propertyId));
+
+          allow update: if isValidId(tenantId) && isValidId(propertyId) && isValidId(noticeId) &&
+            isSignedIn() &&
+            isValidStatutoryNotice(incoming(), propertyId, noticeId) &&
+            incoming().noticeId == existing().noticeId &&
+            incoming().propertyId == existing().propertyId &&
+            incoming().ownerUid == existing().ownerUid &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            tenantNotLockedOut(tenantId) &&
+            (
+              (
+                isTenantAdmin(tenantId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['draftBody', 'proofOfServiceStatus', 'requiresHitl', 'signedOffBy', 'sha256Hash', 'status', 'updatedAt'])
+              ) ||
+              (
+                existing().status != 'ISSUED_SERVED' &&
+                isComplianceOfficerOrAbove(tenantId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['draftBody', 'proofOfServiceStatus', 'requiresHitl', 'signedOffBy', 'sha256Hash', 'status', 'updatedAt'])
+              ) ||
+              (
+                existing().status != 'ISSUED_SERVED' &&
+                isPropertyManagerOrAbove(tenantId) &&
+                hasPropertyScope(tenantId, propertyId) &&
+                incoming().status != 'ISSUED_SERVED' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['draftBody', 'sha256Hash', 'status', 'updatedAt'])
+              )
+            );
+
+          allow delete: if isValidId(tenantId) && isValidId(propertyId) && isValidId(noticeId) && isTenantAdmin(tenantId);
+        }
+
+        match /escalations/{escalationId} {
+          allow get: if isValidId(tenantId) && isValidId(propertyId) && isValidId(escalationId) && (canReadProperty(tenantId, propertyId) || (isSignedIn() && existing().ownerUid == request.auth.uid));
+          allow list: if isSignedIn() && (isVerifiedBootstrapAdmin() || existing().ownerUid == request.auth.uid);
+
+          allow create: if isValidId(tenantId) && isValidId(propertyId) && isValidId(escalationId) &&
+            isSignedIn() &&
+            isValidEscalation(incoming(), propertyId, escalationId) &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time &&
+            tenantNotLockedOut(tenantId) &&
+            isPropertyManagerOrAbove(tenantId) &&
+            hasPropertyScope(tenantId, propertyId) &&
+            exists(/databases/$(database)/documents/tenants/$(tenantId)/davi_ai_modules/compliance/properties/$(propertyId));
+
+          allow update: if isValidId(tenantId) && isValidId(propertyId) && isValidId(escalationId) &&
+            isSignedIn() &&
+            isValidEscalation(incoming(), propertyId, escalationId) &&
+            incoming().escalationId == existing().escalationId &&
+            incoming().propertyId == existing().propertyId &&
+            incoming().ownerUid == existing().ownerUid &&
+            incoming().createdAt == existing().createdAt &&
+            incoming().updatedAt == request.time &&
+            tenantNotLockedOut(tenantId) &&
+            (
+              (
+                isTenantAdmin(tenantId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['resolutionNote', 'resolvedBy', 'sha256Hash', 'status', 'updatedAt'])
+              ) ||
+              (
+                existing().status == 'PENDING_HUMAN_SIGN_OFF' &&
+                isComplianceOfficerOrAbove(tenantId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['resolutionNote', 'resolvedBy', 'sha256Hash', 'status', 'updatedAt'])
+              ) ||
+              (
+                existing().status == 'PENDING_HUMAN_SIGN_OFF' &&
+                existing().targetRole == 'PROPERTY_MANAGER' &&
+                isPropertyManagerOrAbove(tenantId) &&
+                hasPropertyScope(tenantId, propertyId) &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['resolutionNote', 'resolvedBy', 'sha256Hash', 'status', 'updatedAt'])
+              )
+            );
+
+          allow delete: if isValidId(tenantId) && isValidId(propertyId) && isValidId(escalationId) && isTenantAdmin(tenantId);
+        }
+      }
+    }
+  }
+}

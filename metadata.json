@@ -1,0 +1,6 @@
+{
+  "name": "Davi AI Compliance",
+  "description": "Regulatory compliance add-on for the Davi AI Portfolio Manager & Rollero OS ecosystem: automates HUD 50059 & TRACS .MAT reporting, LIHTC & MOR 8-tab documentation tracking, statutory notices, and human-in-the-loop audit logs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
